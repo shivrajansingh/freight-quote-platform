@@ -1,0 +1,138 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// Enums
+enum Role {
+  SHIPPER
+  FORWARDER
+  ADMIN
+}
+
+enum Status {
+  PENDING
+  ACTIVE
+  SUSPENDED
+}
+
+// Models
+model User {
+  id            String   @id @default(uuid())
+  email         String   @unique
+  passwordHash  String   @map("password_hash")
+  role          Role
+  name          String
+  companyName   String?  @map("company_name")
+  status        Status   @default(PENDING)
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  shipmentRequests ShipmentRequest[]
+  quotes           Quote[]
+  shipmentsAsShipper    Shipment[] @relation("ShipperShipments")
+  shipmentsAsForwarder  Shipment[] @relation("ForwarderShipments")
+
+  @@index([email], name: "idx_users_email")
+  @@index([role], name: "idx_users_role")
+  @@map("users")
+}
+
+enum RequestStatus {
+  OPEN
+  QUOTED
+  BOOKED
+  CANCELLED
+}
+
+enum QuoteStatus {
+  OPEN
+  ACCEPTED
+  DECLINED
+  EXPIRED
+}
+
+model ShipmentRequest {
+  id             String        @id @default(uuid())
+  shipperId      String        @map("shipper_id")
+  origin         String
+  destination    String
+  cargoDetails   Json          @map("cargo_details")
+  preferredDate  DateTime      @map("preferred_date")
+  status         RequestStatus @default(OPEN)
+  createdAt      DateTime      @default(now()) @map("created_at")
+  updatedAt      DateTime      @updatedAt @map("updated_at")
+
+  shipper        User          @relation(fields: [shipperId], references: [id])
+  quotes         Quote[]
+  shipment       Shipment?
+
+  @@index([shipperId], name: "idx_requests_shipper")
+  @@index([status], name: "idx_requests_status")
+  @@map("shipment_requests")
+}
+
+model Quote {
+  id           String      @id @default(uuid())
+  requestId    String      @map("request_id")
+  forwarderId  String      @map("forwarder_id")
+  price        Decimal
+  currency     String      @default("USD")
+  transitTime  String?     @map("transit_time")
+  validUntil   DateTime    @map("valid_until")
+  status       QuoteStatus @default(OPEN)
+  createdAt    DateTime    @default(now()) @map("created_at")
+  updatedAt    DateTime    @updatedAt @map("updated_at")
+
+  request      ShipmentRequest @relation(fields: [requestId], references: [id])
+  forwarder    User            @relation(fields: [forwarderId], references: [id])
+  shipment     Shipment?
+
+  @@index([requestId], name: "idx_quotes_request")
+  @@index([forwarderId], name: "idx_quotes_forwarder")
+  @@map("quotes")
+}
+
+model Shipment {
+  id             String   @id @default(uuid())
+  requestId      String   @unique @map("request_id")
+  quoteId        String   @unique @map("quote_id")
+  shipperId      String   @map("shipper_id")
+  forwarderId    String   @map("forwarder_id")
+  currentStatus  String   @default("BOOKED") @map("current_status")
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  request        ShipmentRequest @relation(fields: [requestId], references: [id])
+  quote          Quote           @relation(fields: [quoteId], references: [id])
+  shipper        User            @relation("ShipperShipments", fields: [shipperId], references: [id])
+  forwarder      User            @relation("ForwarderShipments", fields: [forwarderId], references: [id])
+
+  @@index([shipperId], name: "idx_shipments_shipper")
+  @@index([forwarderId], name: "idx_shipments_forwarder")
+  @@map("shipments")
+  trackingUpdates TrackingUpdate[]
+}
+
+model TrackingUpdate {
+  id          String   @id @default(uuid())
+  shipmentId  String   @map("shipment_id")
+  status      String
+  location    String?
+  timestamp   DateTime @default(now())
+  notes       String?
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  shipment    Shipment @relation(fields: [shipmentId], references: [id])
+
+  @@index([shipmentId], name: "idx_tracking_shipment")
+  @@map("tracking_updates")
+}
